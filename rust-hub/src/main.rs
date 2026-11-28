@@ -124,6 +124,7 @@ fn run() -> Result<()> {
 
     let instance = instance_name(&util::installed_home())?;
     trace(&format!("instance {instance}"));
+    let pipe = format!(r"\\.\pipe\{instance}");
     let requested =
         if args.len() >= 2 && matches!(args[0].as_str(), "--launch" | "--open" | "--uninstall") {
             if args[0] == "--uninstall" {
@@ -144,7 +145,7 @@ fn run() -> Result<()> {
     let mutex = SingleInstance::acquire(&instance)?;
     trace(&format!("mutex already={}", mutex.already_running));
     if mutex.already_running {
-        if let Err(error) = runtime_handle.block_on(send_instance_request(&instance, &requested)) {
+        if let Err(error) = runtime_handle.block_on(send_instance_request(&pipe, &requested)) {
             util::show_error(&format!(
                 "Не удалось передать команду открытому хабу: {error}"
             ));
@@ -165,7 +166,6 @@ fn run() -> Result<()> {
 
     {
         let listener = proxy.clone();
-        let pipe = instance.clone();
         runtime_handle.spawn(async move {
             listen_instance(pipe, listener).await;
         });
@@ -491,6 +491,7 @@ fn handle_user_event(
             }
         }
         UserEvent::Open(request) => {
+            restore_from_tray(state);
             if state.ready.get() {
                 if let Some(webview) = state.webview.as_ref() {
                     execute_open(&webview.webview(), &request);
@@ -866,7 +867,7 @@ fn instance_name(home: &Path) -> Result<String> {
 async fn send_instance_request(name: &str, requested: &str) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        match ClientOptions::new().pipe_mode(PipeMode::Byte).open(name) {
+        match ClientOptions::new().read(false).pipe_mode(PipeMode::Byte).open(name) {
             Ok(mut client) => {
                 client
                     .write_all(format!("{requested}\n").as_bytes())
@@ -899,26 +900,32 @@ async fn listen_instance(name: String, proxy: EventLoopProxy<UserEvent>) {
         }
         let mut buffer = [0u8; 72];
         let mut length = 0usize;
-        let _ = tokio::time::timeout(Duration::from_secs(5), async {
+        let request_complete = tokio::time::timeout(Duration::from_secs(5), async {
             while length < buffer.len() {
                 let mut one = [0u8; 1];
                 match server.read(&mut one).await {
-                    Ok(0) | Err(_) => break,
+                    Ok(0) | Err(_) => return false,
                     Ok(_) => {
                         if one[0] == b'\n' {
-                            break;
+                            return true;
                         }
                         buffer[length] = one[0];
                         length += 1;
                     }
                 }
             }
+            false
         })
-        .await;
+        .await
+        .unwrap_or(false);
+        if !request_complete {
+            continue;
+        }
         let text = String::from_utf8_lossy(&buffer[..length])
             .trim_end_matches('\r')
             .to_string();
         if text.is_empty() {
+            let _ = proxy.send_event(UserEvent::TrayRestore);
             continue;
         }
         let id = text.strip_prefix("remove:").unwrap_or(&text);
