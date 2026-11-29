@@ -55,9 +55,9 @@
     },
     {
       "id": "copyall",
-      "primaryLanguage": "C#",
+      "primaryLanguage": "Rust",
       "name": "CopyAll",
-      "description": "Копирование всех путей в папке через контекстное меню. Просмотр структуры и экспорт в текст.",
+      "description": "Копирует полные пути файлов и папок из меню Проводника. Если список не помещается в буфер обмена, открывает TXT.",
       "repository": "ThodProd/CopyAll",
       "category": "Работа",
       "icon": "copy",
@@ -80,7 +80,7 @@
     },
     {
       "id": "thodview",
-      "primaryLanguage": "C#",
+      "primaryLanguage": "Rust",
       "name": "ThodView",
       "description": "Просмотр, масштабирование, поворот и обрезка изображений. Навигация по папкам и работа с метаданными.",
       "repository": "ThodProd/ThodView",
@@ -93,15 +93,15 @@
     },
     {
       "id": "thodclip",
-      "primaryLanguage": "C#",
+      "primaryLanguage": "Rust",
       "name": "ThodClip",
       "description": "Вся история буфера и скриншотов под рукой. Поиск, календарь, закрепление и копирование обратно.",
       "repository": "ThodProd/ThodClip",
       "category": "Система",
       "icon": "copy",
       "mode": "embedded",
-      "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thodclip.svg",
-      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thodclip.svg",
+      "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thodclip.svg?v=2",
+      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thodclip.svg?v=2",
       "kind": "Буфер обмена"
     },
     {
@@ -119,11 +119,11 @@
     },
     {
       "id": "forcedeletehelper",
-      "primaryLanguage": "C#",
+      "primaryLanguage": "Rust",
       "name": "ForceDelete",
       "kind": "Удаление файлов",
       "description": "Безвозвратное удаление файлов и папок с остановкой блокирующих процессов. Затирание данных и пункт в меню Проводника.",
-      "repository": "ThodProd/ForceDeleteHelper",
+      "repository": "ThodProd/ForceDeleteHelper-Releases",
       "category": "Система",
       "icon": "copy",
       "mode": "embedded",
@@ -158,14 +158,14 @@
     },
     {
       "id": "thoddrop",
-      "primaryLanguage": "TypeScript",
+      "primaryLanguage": "Rust",
       "name": "ThodDrop",
       "kind": "Передача файлов",
-      "description": "Отправка файлов, фото и буфера обмена между телефоном и ПК по Wi-Fi со сквозным шифрованием. Без аккаунта, платных функций и статистики.",
+      "description": "Передача файлов, фото и текста между телефонами и ПК по локальной сети. Постоянная привязка устройств и фоновый приём в Windows.",
       "repository": "ThodProd/ThodDrop",
       "category": "Сеть",
       "icon": "library",
-      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thoddrop.svg",
+      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodDrop/hub-v2.0.1/web/icon-192.png",
       "mode": "embedded",
       "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thoddrop.svg"
     },
@@ -192,7 +192,7 @@
       "category": "Сеть",
       "icon": "library",
       "mode": "standalone",
-      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thodtorrent.svg",
+      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thodtorrent.svg?v=2",
       "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thodtorrent.svg"
     },
     {
@@ -207,6 +207,84 @@
       "mode": "standalone",
       "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thoddriver.svg",
       "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thoddriver.svg"
+    },
+    {
+      "id": "thodtalk",
+      "primaryLanguage": "Rust",
+      "name": "ThodTalk",
+      "kind": "Голосовой чат",
+      "description": "Голосовые и текстовые каналы, демонстрация экрана и общение с друзьями по коду приглашения.",
+      "repository": "ThodProd/ThodTalk",
+      "category": "Общение",
+      "icon": "library",
+      "mode": "standalone",
+      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thodtalk.svg",
+      "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thodtalk.svg"
+    },
+    {
+      "id": "thod3d",
+      "name": "Thod3D",
+      "kind": "3D-редактор",
+      "description": "Моделирование для 3D-печати. Вырезы со слоями, срезы, STL/OBJ/3MF и локальный ИИ.",
+      "repository": "ThodProd/Thod3D",
+      "category": "Графика",
+      "icon": "library",
+      "mode": "standalone",
+      "primaryLanguage": "Rust",
+      "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thod3d.svg",
+      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thod3d.svg"
+    },
+    {
+      "id": "thodtree",
+      "name": "ThodTree",
+      "kind": "Анализатор папок",
+      "description": "Показывает размеры файлов и папок в виде дерева. Помогает найти крупные файлы на диске.",
+      "repository": "ThodProd/ThodTree",
+      "category": "Система",
+      "icon": "monitor",
+      "mode": "standalone",
+      "primaryLanguage": "Rust",
+      "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thodtree.svg",
+      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thodtree.svg"
+    },
+    {
+      "id": "thodcleaner",
+      "primaryLanguage": "Rust",
+      "name": "ThodCleaner",
+      "description": "Очистка мусора, удаление рекламного ПО и проверка автозагрузки, реестра и браузеров с резервными копиями и карантином.",
+      "repository": "ThodProd/ThodCleaner",
+      "category": "Система",
+      "icon": "monitor",
+      "mode": "standalone",
+      "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thodcleaner.svg",
+      "kind": "Очистка и защита",
+      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thodcleaner.svg"
+    },
+    {
+      "id": "thodzip",
+      "primaryLanguage": "Rust",
+      "name": "ThodZIP",
+      "kind": "Архивы",
+      "description": "Создание и распаковка ZIP, 7Z и TAR. Шифрование AES-256, проверка целостности и команды в Проводнике.",
+      "repository": "ThodProd/ThodZIP",
+      "category": "Система",
+      "icon": "library",
+      "mode": "standalone",
+      "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thodzip.svg",
+      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thodzip.svg"
+    },
+    {
+      "id": "thodslim",
+      "primaryLanguage": "C#",
+      "name": "ThodSlim",
+      "kind": "Сжатие фото и видео",
+      "description": "Бережное сжатие фото и видео, поиск повторов и очистка библиотеки без изменения оригиналов.",
+      "repository": "ThodProd/ThodSlim",
+      "category": "Медиа",
+      "icon": "library",
+      "mode": "embedded",
+      "artworkUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/thodslim.svg",
+      "iconUrl": "https://raw.githubusercontent.com/ThodProd/ThodHUB-Registry/main/assets/icons/thodslim.svg"
     }
   ]
 }
