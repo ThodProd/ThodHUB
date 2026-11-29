@@ -43,7 +43,11 @@ pub fn repair(apps_root: &Path) -> Result<Value> {
                 continue;
             }
             if is_legacy(&shell, &name, apps_root) {
-                if user.delete_subkey_all(format!(r"{shell_path}\{name}")).is_ok() {
+                if promote_flat(&user, &shell_path, &name)?
+                    || user
+                        .delete_subkey_all(format!(r"{shell_path}\{name}"))
+                        .is_ok()
+                {
                     removed += 1;
                 }
             }
@@ -187,6 +191,38 @@ fn migrate_cascade(user: &RegKey, shell_path: &str) -> Result<usize> {
     drop(cascade);
     let _ = user.delete_subkey_all(&cascade_path);
     Ok(moved)
+}
+
+/// Renames a flat command left by an older build to the grouped name, so an
+/// update of the hub alone does not remove a command of a not-yet-updated app.
+/// Returns false when the key is not ours and must be deleted instead.
+fn promote_flat(user: &RegKey, shell_path: &str, name: &str) -> Result<bool> {
+    let path = format!(r"{shell_path}\{name}");
+    let Ok(source) = user.open_subkey(&path) else {
+        return Ok(false);
+    };
+    if !owned_by_hub(&source) {
+        return Ok(false);
+    }
+    let alive = source
+        .open_subkey("command")
+        .ok()
+        .and_then(|command| command.get_value::<String, _>("").ok())
+        .and_then(|command| command_executable(&command))
+        .is_some_and(|executable| Path::new(&executable).exists());
+    if alive && !name.to_ascii_lowercase().starts_with(&PREFIX.to_ascii_lowercase()) {
+        let target_path = format!(r"{shell_path}\{PREFIX}{name}");
+        if user.open_subkey(&target_path).is_err() {
+            let (target, _) = user
+                .create_subkey(&target_path)
+                .with_context(|| format!("Не удалось перенести пункт меню {target_path}"))?;
+            copy_tree(&source, &target)?;
+            let _ = target.set_value(GROUP_MARKER, &1_u32);
+        }
+    }
+    drop(source);
+    let _ = user.delete_subkey_all(&path);
+    Ok(true)
 }
 
 fn copy_tree(source: &RegKey, target: &RegKey) -> Result<()> {
