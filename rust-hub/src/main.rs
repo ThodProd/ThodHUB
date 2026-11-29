@@ -9,6 +9,7 @@ mod models;
 mod printer;
 mod process;
 mod selftest;
+mod shellmenu;
 mod store;
 mod system;
 mod updater;
@@ -169,6 +170,7 @@ fn run() -> Result<()> {
         runtime_handle.spawn(async move {
             listen_instance(pipe, listener).await;
         });
+        trace("listener spawned");
     }
 
     let mut state = AppState {
@@ -886,10 +888,15 @@ async fn send_instance_request(name: &str, requested: &str) -> Result<()> {
 }
 
 async fn listen_instance(name: String, proxy: EventLoopProxy<UserEvent>) {
+    trace(&format!("listen start {name}"));
     loop {
         let mut server = match ServerOptions::new().pipe_mode(PipeMode::Byte).create(&name) {
-            Ok(server) => server,
-            Err(_) => {
+            Ok(server) => {
+                trace("pipe created");
+                server
+            }
+            Err(error) => {
+                trace(&format!("pipe create error: {error}"));
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 continue;
             }

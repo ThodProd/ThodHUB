@@ -8,10 +8,15 @@ $env:PATH = "$llvm;$cargoBin;$env:PATH"
 
 Push-Location $root
 try {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     cargo test
-    if ($LASTEXITCODE) { throw 'Tests failed' }
-    cargo build --release
-    if ($LASTEXITCODE) { throw 'Build failed' }
+    $testCode = $LASTEXITCODE
+    if (-not $testCode) { cargo build --release }
+    $buildCode = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    if ($testCode) { throw 'Tests failed' }
+    if ($buildCode) { throw 'Build failed' }
 
     $exe = Join-Path $root 'target\release\ThodHUB.exe'
     if (-not (Test-Path -LiteralPath $exe)) { throw "Missing $exe" }

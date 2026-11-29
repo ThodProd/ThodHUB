@@ -131,6 +131,7 @@ pub struct ModuleManifest {
     pub cleanup: Option<WorkerDefinition>,
     pub stop: Option<WorkerDefinition>,
     pub integration: Option<WorkerDefinition>,
+    pub menu: Option<MenuDefinition>,
     pub actions: Vec<ModuleAction>,
     pub permissions: Vec<String>,
 }
@@ -151,10 +152,20 @@ impl Default for ModuleManifest {
             cleanup: None,
             stop: None,
             integration: None,
+            menu: None,
             actions: Vec::new(),
             permissions: Vec::new(),
         }
     }
+}
+
+/// Optional hooks that add or remove a program's commands in the shared
+/// «ThodHUB» Explorer menu.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MenuDefinition {
+    pub enable: WorkerDefinition,
+    pub disable: WorkerDefinition,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -187,6 +198,10 @@ pub struct InstalledApp {
     /// Computed from the installed manifest for the UI snapshot.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub primary_language: Option<String>,
+    /// Computed from the Explorer menu for the UI snapshot. `None` means the
+    /// installed version does not expose menu hooks.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub menu: Option<bool>,
 }
 impl Default for InstalledApp {
     fn default() -> Self {
@@ -198,6 +213,7 @@ impl Default for InstalledApp {
             installed_at: Utc::now(),
             missing: false,
             primary_language: None,
+            menu: None,
         }
     }
 }

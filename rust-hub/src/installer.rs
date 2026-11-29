@@ -142,9 +142,17 @@ impl PackageInstaller {
                 "worker",
                 manifest.worker.as_ref().map(|w| w.executable.clone()),
             ),
+            (
+                "menu-enable",
+                manifest.menu.as_ref().map(|m| m.enable.executable.clone()),
+            ),
+            (
+                "menu-disable",
+                manifest.menu.as_ref().map(|m| m.disable.executable.clone()),
+            ),
         ];
         if manifest.mode == "embedded" {
-            entries_to_check.retain(|(name, _)| *name == "ui" || *name == "cleanup" || *name == "stop" || *name == "integration" || *name == "worker");
+            entries_to_check.retain(|(name, _)| *name == "ui" || *name == "cleanup" || *name == "stop" || *name == "integration" || *name == "worker" || *name == "menu-enable" || *name == "menu-disable");
         }
         for (kind, value) in entries_to_check {
             if let Some(relative) = value {

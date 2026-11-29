@@ -161,9 +161,14 @@ pub fn manifest(value: &ModuleManifest) -> Result<()> {
             "Пакет должен содержать готовый Windows exe.",
         )?;
     }
+    let menu_hooks = value
+        .menu
+        .iter()
+        .flat_map(|menu| [&menu.enable, &menu.disable]);
     for hook in [&value.cleanup, &value.integration, &value.stop]
         .into_iter()
         .flatten()
+        .chain(menu_hooks)
     {
         require_exe(
             &temp,

@@ -131,6 +131,17 @@ impl StandaloneLauncher {
         Self::run_hook(store, id, &manifest, manifest.integration.as_ref()).await
     }
 
+    /// Adds or removes a program's commands in the shared Explorer menu.
+    pub async fn set_menu(store: &HubStore, id: &str, enabled: bool) -> Result<()> {
+        let manifest = store.manifest(id)?;
+        let menu = manifest
+            .menu
+            .as_ref()
+            .ok_or_else(|| anyhow!("Программа не поддерживает меню Проводника."))?;
+        let hook = if enabled { &menu.enable } else { &menu.disable };
+        Self::run_hook(store, id, &manifest, Some(hook)).await
+    }
+
     pub async fn stop_for_maintenance(store: &HubStore, id: &str) -> Result<()> {
         let app = store.installed(id);
         // Missing files cannot host a running module: skip manifest-dependent cleanup.
@@ -356,6 +367,52 @@ impl StandaloneLauncher {
         }
         Ok(())
     }
+}
+
+/// Creates (or refreshes) the desktop shortcut that opens the hub itself.
+pub fn create_hub_shortcut() -> Result<()> {
+    let exe = util::process_path();
+    let desktop = desktop_directory()?;
+    let path = contract::inside(&desktop, "ThodHUB.lnk")?;
+    let _com = ComScope::new();
+    let link = create_shell_link()?;
+    if path.exists() {
+        let persist: windows::Win32::System::Com::IPersistFile = link.cast()?;
+        let wide = util::to_wide(&path.to_string_lossy());
+        unsafe {
+            persist.Load(PCWSTR(wide.as_ptr()), STGM_READ)?;
+        }
+        let target = read_link_target(&link);
+        let description = read_link_description(&link);
+        let ours = Path::new(&target)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("ThodHUB.exe"))
+            && description.starts_with("ThodHUB");
+        if !ours {
+            return Err(anyhow!(
+                "На рабочем столе уже есть другой ярлык «ThodHUB». Переименуйте его перед созданием ярлыка из хаба."
+            ));
+        }
+    }
+    let working = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|parent| parent.to_string_lossy().to_string()))
+        .unwrap_or_default();
+    let exe_w = util::to_wide(&exe);
+    let working_w = util::to_wide(&working);
+    let description_w = util::to_wide("ThodHUB — библиотека программ");
+    let path_w = util::to_wide(&path.to_string_lossy());
+    unsafe {
+        link.SetPath(PCWSTR(exe_w.as_ptr()))?;
+        link.SetArguments(PCWSTR(util::to_wide("").as_ptr()))?;
+        link.SetWorkingDirectory(PCWSTR(working_w.as_ptr()))?;
+        link.SetDescription(PCWSTR(description_w.as_ptr()))?;
+        link.SetIconLocation(PCWSTR(exe_w.as_ptr()), 0)?;
+        let persist: windows::Win32::System::Com::IPersistFile = link.cast()?;
+        persist.Save(PCWSTR(path_w.as_ptr()), true)?;
+    }
+    Ok(())
 }
 
 fn invalid_file_char(c: char) -> bool {

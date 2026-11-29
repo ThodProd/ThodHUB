@@ -15,8 +15,9 @@ use crate::github::GitHubCatalog;
 use crate::installer::PackageInstaller;
 use crate::models::{Catalog, CatalogApp, HubReleaseInfo, HubSettings, InstalledApp};
 use crate::process::{ModuleProcess, ModuleProcessGuard};
+use crate::shellmenu;
 use crate::store::HubStore;
-use crate::system::{GitHubCredentials, StandaloneLauncher, WindowsInstallation};
+use crate::system::{GitHubCredentials, StandaloneLauncher, WindowsInstallation, create_hub_shortcut};
 use crate::updater::HubUpdater;
 use crate::util;
 
@@ -215,9 +216,23 @@ impl Hub {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
+        let mut settings = self.store.settings_view();
+        let apps_root = self.store.apps_root();
+        for app in &mut settings.installed {
+            if app.missing {
+                continue;
+            }
+            if self
+                .store
+                .manifest_if_present(&app.id)
+                .is_some_and(|manifest| manifest.menu.is_some())
+            {
+                app.menu = Some(shellmenu::app_enabled(&apps_root, &app.id));
+            }
+        }
         json!({
             "catalog": self.catalog(),
-            "settings": self.store.settings_view(),
+            "settings": settings,
             "dataRoot": self.store.data_root().to_string_lossy(),
             "hubVersion": util::host_version(),
             "hubUpdate": hub_update,
@@ -253,6 +268,12 @@ impl Hub {
                             "text": format!("Не удалось зарегистрировать приложение Windows: {error}"),
                         }));
                     }
+                }
+                if let Err(error) = shellmenu::repair(&self.store.apps_root()) {
+                    self.emit(&json!({
+                        "event": "notice",
+                        "text": format!("Меню Проводника не удалось упорядочить: {error}"),
+                    }));
                 }
                 Ok(Value::Bool(true))
             }
@@ -304,6 +325,18 @@ impl Hub {
             "hub.openData" => {
                 util::open_path(&self.store.data_root())?;
                 Ok(Value::Bool(true))
+            }
+            "hub.shortcut" => {
+                create_hub_shortcut()?;
+                Ok(Value::Bool(true))
+            }
+            "hub.menuRepair" => shellmenu::repair(&self.store.apps_root()),
+            "hub.menuSet" => {
+                let id = get_str(&p, "id")?;
+                let enabled = get_bool(&p, "enabled")?;
+                StandaloneLauncher::set_menu(&self.store, &id, enabled).await?;
+                shellmenu::repair(&self.store.apps_root())?;
+                Ok(self.snapshot())
             }
             "hub.releases" => {
                 util::open_url("https://github.com/ThodProd/ThodHUB/releases/latest")?;
@@ -435,6 +468,12 @@ impl Hub {
                         app.integration_error = None;
                     }
                 })?;
+                if let Err(error) = shellmenu::repair(&self.store.apps_root()) {
+                    self.emit(&json!({
+                        "event": "notice",
+                        "text": format!("Меню Проводника не удалось упорядочить: {error}"),
+                    }));
+                }
                 Ok(self.snapshot())
             }
             "app.shortcut" => {
