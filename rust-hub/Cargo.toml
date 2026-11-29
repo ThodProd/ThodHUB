@@ -1,6 +1,6 @@
 [package]
 name = "thodhub"
-version = "0.2.13"
+version = "0.2.14"
 edition = "2024"
 description = "ThodHUB — Rust port of the Windows hub shell"
 build = "build.rs"

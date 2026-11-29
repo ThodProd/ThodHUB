@@ -8,8 +8,14 @@ use winreg::{
 };
 
 const LOCATIONS: [&str; 4] = ["*", "Directory", "Directory\\Background", "Drive"];
-const GROUP: &str = "ThodHUB";
+/// Old builds put every command into one `ThodHUB` cascade. New builds put the
+/// commands directly into the main menu, grouped by this key prefix.
+const PREFIX: &str = "ThodHUB.";
+const LEGACY_GROUP: &str = "ThodHUB";
 const GROUP_MARKER: &str = "ThodHubGroup";
+// ECF_SEPARATORBEFORE / ECF_SEPARATORAFTER from shlobj_core.h.
+const SEPARATOR_BEFORE: u32 = 0x20;
+const SEPARATOR_AFTER: u32 = 0x40;
 const OWNER_MARKERS: [&str; 4] = [
     "ThodOwner",
     "ThodTreeOwner",
@@ -17,11 +23,10 @@ const OWNER_MARKERS: [&str; 4] = [
     "ThodHubOwner",
 ];
 
-/// Rebuilds the single "ThodHUB" cascade in the Explorer context menu and
-/// removes legacy flat entries left by older hub programs.
+/// Puts hub program commands into the main Explorer menu between two
+/// separators, migrates the old `ThodHUB` cascade and removes stale entries.
 pub fn repair(apps_root: &Path) -> Result<Value> {
     let user = RegKey::predef(HKEY_CURRENT_USER);
-    let exe = crate::util::process_path();
     let mut removed = 0_usize;
     let mut groups = 0_usize;
     for location in LOCATIONS {
@@ -29,21 +34,12 @@ pub fn repair(apps_root: &Path) -> Result<Value> {
         let Ok(shell) = user.open_subkey_with_flags(&shell_path, KEY_READ | KEY_WRITE) else {
             continue;
         };
-        let group_path = format!(r"{shell_path}\{GROUP}");
-        let has_children = user
-            .open_subkey(format!(r"{group_path}\shell"))
-            .map(|group| group.enum_keys().flatten().next().is_some())
-            .unwrap_or(false);
-        if has_children {
-            if ensure_group(&user, &group_path, &exe)? {
-                groups += 1;
-            }
-        } else {
-            remove_empty_group(&user, &group_path)?;
-        }
+
+        removed += migrate_cascade(&user, &shell_path)?;
+
         let names: Vec<String> = shell.enum_keys().flatten().collect();
         for name in names {
-            if name.eq_ignore_ascii_case(GROUP) {
+            if is_group_verb(&shell, &name) {
                 continue;
             }
             if is_legacy(&shell, &name, apps_root) {
@@ -52,45 +48,74 @@ pub fn repair(apps_root: &Path) -> Result<Value> {
                 }
             }
         }
-        removed += dedupe_group(&user, &format!(r"{shell_path}\{GROUP}\shell"))?;
+
+        let mut verbs = Vec::new();
+        for name in shell.enum_keys().flatten() {
+            if !is_group_verb(&shell, &name) {
+                continue;
+            }
+            let path = format!(r"{shell_path}\{name}");
+            if let Ok(key) = user.open_subkey_with_flags(&path, KEY_READ | KEY_WRITE) {
+                if key.get_value::<u32, _>(GROUP_MARKER).ok() != Some(1) {
+                    let _ = key.set_value(GROUP_MARKER, &1_u32);
+                }
+                verbs.push(name);
+            }
+        }
+        verbs.sort_by_key(|name| name.to_ascii_lowercase());
+
+        let mut seen: Vec<String> = Vec::new();
+        let mut kept: Vec<String> = Vec::new();
+        for name in verbs {
+            let path = format!(r"{shell_path}\{name}");
+            let Ok(key) = user.open_subkey(&path) else {
+                continue;
+            };
+            let title = key
+                .get_value::<String, _>("")
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase();
+            if !title.is_empty() && seen.contains(&title) {
+                drop(key);
+                if user.delete_subkey_all(&path).is_ok() {
+                    removed += 1;
+                }
+            } else {
+                if !title.is_empty() {
+                    seen.push(title);
+                }
+                kept.push(name);
+            }
+        }
+        if !kept.is_empty() {
+            groups += 1;
+        }
+        set_separators(&user, &shell_path, &kept)?;
     }
-    if removed != 0 {
-        notify();
-    }
+    notify();
     Ok(json!({"removed": removed, "groups": groups}))
 }
 
-/// True when the shared cascade already contains at least one command that
-/// belongs to the installed program `id`.
+/// True when the main menu already contains at least one command that belongs
+/// to the installed program `id`.
 pub fn app_enabled(apps_root: &Path, id: &str) -> bool {
     let user = RegKey::predef(HKEY_CURRENT_USER);
-    let launch = format!("--launch {id}");
     for location in LOCATIONS {
-        let path = format!(r"Software\Classes\{location}\shell\{GROUP}\shell");
-        let Ok(shell) = user.open_subkey(&path) else {
+        let shell_path = format!(r"Software\Classes\{location}\shell");
+        let Ok(shell) = user.open_subkey(&shell_path) else {
             continue;
         };
         for name in shell.enum_keys().flatten() {
-            let Ok(command) = shell
-                .open_subkey(&name)
-                .and_then(|key| key.open_subkey("command"))
-                .and_then(|key| key.get_value::<String, _>(""))
-            else {
-                continue;
-            };
-            if command.to_ascii_lowercase().contains(&launch) {
+            if is_group_verb(&shell, &name) && command_matches(&shell, &name, apps_root, id) {
                 return true;
             }
-            if let Some(executable) = command_executable(&command) {
-                let executable = Path::new(&executable);
-                let Ok(relative) = executable.strip_prefix(apps_root) else {
-                    continue;
-                };
-                if relative
-                    .components()
-                    .next()
-                    .is_some_and(|part| part.as_os_str().to_string_lossy().eq_ignore_ascii_case(id))
-                {
+        }
+        // Entries that have not been migrated yet.
+        let old = format!(r"{shell_path}\{LEGACY_GROUP}\shell");
+        if let Ok(children) = user.open_subkey(&old) {
+            for name in children.enum_keys().flatten() {
+                if command_matches(&children, &name, apps_root, id) {
                     return true;
                 }
             }
@@ -99,31 +124,123 @@ pub fn app_enabled(apps_root: &Path, id: &str) -> bool {
     false
 }
 
-fn ensure_group(user: &RegKey, path: &str, exe: &str) -> Result<bool> {
-    let existing = user.open_subkey_with_flags(path, KEY_READ | KEY_WRITE).ok();
-    if let Some(key) = &existing {
-        let ours = key.get_value::<u32, _>(GROUP_MARKER).ok() == Some(1);
-        let verb = key.open_subkey("command").is_ok();
-        if !ours && verb {
-            // A real command named ThodHUB belongs to the user; leave it alone.
-            return Ok(false);
+fn command_matches(shell: &RegKey, name: &str, apps_root: &Path, id: &str) -> bool {
+    let launch = format!("--launch {id}");
+    let Ok(command) = shell
+        .open_subkey(name)
+        .and_then(|key| key.open_subkey("command"))
+        .and_then(|key| key.get_value::<String, _>(""))
+    else {
+        return false;
+    };
+    if command.to_ascii_lowercase().contains(&launch) {
+        return true;
+    }
+    let Some(executable) = command_executable(&command) else {
+        return false;
+    };
+    let executable = Path::new(&executable);
+    let Ok(relative) = executable.strip_prefix(apps_root) else {
+        return false;
+    };
+    relative
+        .components()
+        .next()
+        .is_some_and(|part| part.as_os_str().to_string_lossy().eq_ignore_ascii_case(id))
+}
+
+/// Moves commands out of the old cascade into the main menu.
+fn migrate_cascade(user: &RegKey, shell_path: &str) -> Result<usize> {
+    let cascade_path = format!(r"{shell_path}\{LEGACY_GROUP}");
+    let Ok(cascade) = user.open_subkey_with_flags(&cascade_path, KEY_READ | KEY_WRITE) else {
+        return Ok(0);
+    };
+    if cascade.get_value::<u32, _>(GROUP_MARKER).ok() != Some(1) {
+        return Ok(0);
+    }
+    let mut moved = 0_usize;
+    if let Ok(children) = cascade.open_subkey_with_flags("shell", KEY_READ | KEY_WRITE) {
+        let names: Vec<String> = children.enum_keys().flatten().collect();
+        for name in names {
+            let Ok(source) = children.open_subkey(&name) else {
+                continue;
+            };
+            let target_name = if name.to_ascii_lowercase().starts_with(&PREFIX.to_ascii_lowercase())
+            {
+                name.clone()
+            } else {
+                format!("{PREFIX}{name}")
+            };
+            let target_path = format!(r"{shell_path}\{target_name}");
+            if user.open_subkey(&target_path).is_err() {
+                let (target, _) = user
+                    .create_subkey(&target_path)
+                    .with_context(|| format!("Не удалось создать пункт меню {target_path}"))?;
+                copy_tree(&source, &target)?;
+                let _ = target.set_value(GROUP_MARKER, &1_u32);
+            }
+            drop(source);
+            let _ = children.delete_subkey_all(&name);
+            moved += 1;
         }
     }
-    let (key, _) = user
-        .create_subkey(path)
-        .with_context(|| format!("Не удалось создать раздел меню {path}"))?;
-    key.set_value(GROUP_MARKER, &1_u32)?;
-    key.set_value("MUIVerb", &GROUP)?;
-    key.set_value("SubCommands", &"")?;
-    key.set_value("Icon", &format!("\"{exe}\",0"))?;
-    Ok(true)
+    drop(cascade);
+    let _ = user.delete_subkey_all(&cascade_path);
+    Ok(moved)
+}
+
+fn copy_tree(source: &RegKey, target: &RegKey) -> Result<()> {
+    for name in source.enum_values().flatten().map(|(name, _)| name) {
+        if let Ok(value) = source.get_raw_value(&name) {
+            target.set_raw_value(&name, &value)?;
+        }
+    }
+    for name in source.enum_keys().flatten() {
+        let source_child = source.open_subkey(&name)?;
+        let (target_child, _) = target.create_subkey(&name)?;
+        copy_tree(&source_child, &target_child)?;
+    }
+    Ok(())
+}
+
+fn set_separators(user: &RegKey, shell_path: &str, names: &[String]) -> Result<()> {
+    for (index, name) in names.iter().enumerate() {
+        let path = format!(r"{shell_path}\{name}");
+        let Ok(key) = user.open_subkey_with_flags(&path, KEY_READ | KEY_WRITE) else {
+            continue;
+        };
+        let current = key.get_value::<u32, _>("CommandFlags").unwrap_or(0);
+        let mut next = current & !(SEPARATOR_BEFORE | SEPARATOR_AFTER);
+        if index == 0 {
+            next |= SEPARATOR_BEFORE;
+        }
+        if index + 1 == names.len() {
+            next |= SEPARATOR_AFTER;
+        }
+        if next != current {
+            key.set_value("CommandFlags", &next)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_group_verb(shell: &RegKey, name: &str) -> bool {
+    let Ok(key) = shell.open_subkey(name) else {
+        return false;
+    };
+    if key.get_value::<u32, _>(GROUP_MARKER).ok() == Some(1) {
+        return true;
+    }
+    name.to_ascii_lowercase()
+        .starts_with(&PREFIX.to_ascii_lowercase())
+        && owned_by_hub(&key)
 }
 
 fn is_legacy(shell: &RegKey, name: &str, apps_root: &Path) -> bool {
-    let lower = name.to_ascii_lowercase();
-    if lower.starts_with("thodhub.") {
-        return true;
+    if name.eq_ignore_ascii_case(LEGACY_GROUP) {
+        return false;
     }
+    let lower = name.to_ascii_lowercase();
     let Ok(key) = shell.open_subkey(name) else {
         return false;
     };
@@ -168,52 +285,6 @@ fn owned_by_hub(key: &RegKey) -> bool {
         }
     }
     key.get_value::<u32, _>("ThodZIP.Owner").ok() == Some(1)
-}
-
-fn remove_empty_group(user: &RegKey, path: &str) -> Result<()> {
-    let Ok(key) = user.open_subkey_with_flags(path, KEY_READ | KEY_WRITE) else {
-        return Ok(());
-    };
-    let ours = key.get_value::<u32, _>(GROUP_MARKER).ok() == Some(1);
-    let empty = key
-        .open_subkey("shell")
-        .map(|shell| shell.enum_keys().flatten().next().is_none())
-        .unwrap_or(true);
-    if ours && empty {
-        drop(key);
-        let _ = user.delete_subkey_all(path);
-    }
-    Ok(())
-}
-
-/// Removes repeated children with the same visible title, keeping the first one.
-fn dedupe_group(user: &RegKey, path: &str) -> Result<usize> {
-    let Ok(group) = user.open_subkey_with_flags(path, KEY_READ | KEY_WRITE) else {
-        return Ok(0);
-    };
-    let mut seen: Vec<String> = Vec::new();
-    let mut removed = 0_usize;
-    let names: Vec<String> = group.enum_keys().flatten().collect();
-    for name in names {
-        let Ok(child) = group.open_subkey(&name) else {
-            continue;
-        };
-        let Ok(title) = child.get_value::<String, _>("") else {
-            continue;
-        };
-        if title.trim().is_empty() {
-            continue;
-        }
-        let title = title.trim().to_lowercase();
-        if seen.contains(&title) {
-            if user.delete_subkey_all(format!(r"{path}\{name}")).is_ok() {
-                removed += 1;
-            }
-        } else {
-            seen.push(title);
-        }
-    }
-    Ok(removed)
 }
 
 fn command_executable(command: &str) -> Option<String> {
