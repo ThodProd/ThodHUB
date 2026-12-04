@@ -68,33 +68,7 @@ impl StandaloneLauncher {
             .collect();
         arguments.extend(extra_arguments.iter().cloned());
         if manifest.requires_elevation {
-            let parameters = arguments
-                .iter()
-                .map(|a| quote_argument(a))
-                .collect::<Vec<_>>()
-                .join(" ");
-            let file = util::to_wide(&exe.to_string_lossy());
-            let params = util::to_wide(&parameters);
-            let directory = util::to_wide(
-                &exe.parent()
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_default(),
-            );
-            let verb = util::to_wide("runas");
-            let result = unsafe {
-                ShellExecuteW(
-                    None,
-                    PCWSTR(verb.as_ptr()),
-                    PCWSTR(file.as_ptr()),
-                    PCWSTR(params.as_ptr()),
-                    PCWSTR(directory.as_ptr()),
-                    SW_SHOWNORMAL,
-                )
-            };
-            if result.0 as isize <= 32 {
-                return Err(anyhow!("Не удалось запустить программу с правами администратора."));
-            }
-            return Ok(());
+            return shell_execute_runas(&exe, &arguments);
         }
         let mut command = std::process::Command::new(&exe);
         command
@@ -104,16 +78,22 @@ impl StandaloneLauncher {
             .env("THODHUB_API", "1")
             .env("THODHUB_LAUNCHER", util::process_path());
         command.creation_flags(CREATE_NO_WINDOW);
-        if detached {
-            command
-                .spawn()
-                .map_err(|e| anyhow!("Не удалось запустить программу. {e}"))?;
+        let launched = if detached {
+            command.spawn().map(|_| ())
         } else {
-            command
-                .status()
-                .map_err(|e| anyhow!("Не удалось запустить программу. {e}"))?;
+            command.status().map(|_| ())
+        };
+        match launched {
+            Ok(()) => Ok(()),
+            // Программа объявила requireAdministrator в своём манифесте, но пакет
+            // не отметил requiresElevation. Не показываем ошибку 740, а сразу
+            // перезапускаем её через UAC — так работают и старые установки.
+            Err(error) if error.raw_os_error() == Some(740) => {
+                eprintln!("[hub] {id}: требуется повышение прав, запускаю через UAC");
+                shell_execute_runas(&exe, &arguments)
+            }
+            Err(error) => Err(anyhow!("Не удалось запустить программу. {error}")),
         }
-        Ok(())
     }
 
     pub async fn cleanup(store: &HubStore, id: &str) -> Result<()> {
@@ -417,6 +397,49 @@ pub fn create_hub_shortcut() -> Result<()> {
 
 fn invalid_file_char(c: char) -> bool {
     matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (c as u32) < 32
+}
+
+/// Запускает программу через ShellExecuteW с глаголом `runas`, чтобы Windows
+/// показала запрос UAC. Используется и для пакетов с `requiresElevation`, и как
+/// запасной путь, когда обычный запуск вернул ERROR_ELEVATION_REQUIRED (740).
+fn shell_execute_runas(exe: &Path, arguments: &[String]) -> Result<()> {
+    let parameters = arguments
+        .iter()
+        .map(|a| quote_argument(a))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let file = util::to_wide(&exe.to_string_lossy());
+    let params = util::to_wide(&parameters);
+    let directory = util::to_wide(
+        &exe.parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default(),
+    );
+    let verb = util::to_wide("runas");
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR(params.as_ptr()),
+            PCWSTR(directory.as_ptr()),
+            SW_SHOWNORMAL,
+        )
+    };
+    let code = result.0 as isize;
+    if code <= 32 {
+        let reason = match code {
+            2 => " Файл программы не найден.",
+            3 => " Путь к программе не найден.",
+            5 => " Запрос прав администратора отклонён.",
+            31 => " Windows не удалось открыть файл программы.",
+            _ => "",
+        };
+        return Err(anyhow!(
+            "Не удалось запустить программу с правами администратора (код {code}).{reason}"
+        ));
+    }
+    Ok(())
 }
 
 fn quote_argument(value: &str) -> String {
